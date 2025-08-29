@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EazyTrack - Scanner de Documents</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #000;
+            height: 100vh;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .scanner-container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .camera-feed {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 1;
+        }
+
+        .scanner-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            background: rgba(0, 0, 0, 0.6);
+        }
+
+        .scan-frame {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 320px;
+            height: calc(100vh - 200px);
+            z-index: 3;
+            background: transparent;
+            overflow: hidden;
+        }
+
+        .corner-indent {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            border: 4px solid #00d4aa;
+            z-index: 4;
+            background: transparent;
+            animation: cornerPulse 2s ease-in-out infinite;
+        }
+
+        .corner-tl {
+            top: 0;
+            left: 0;
+            border-right: none;
+            border-bottom: none;
+            border-radius: 16px 0 0 0;
+            clip-path: polygon(0 0, 100% 0, 100% 25%, 25% 25%, 25% 100%, 0 100%);
+        }
+
+        .corner-tr {
+            top: 0;
+            right: 0;
+            border-left: none;
+            border-bottom: none;
+            border-radius: 0 16px 0 0;
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 75% 100%, 75% 25%, 0 25%);
+        }
+
+        .corner-bl {
+            bottom: 0;
+            left: 0;
+            border-right: none;
+            border-top: none;
+            border-radius: 0 0 0 16px;
+            clip-path: polygon(0 0, 25% 0, 25% 75%, 100% 75%, 100% 100%, 0 100%);
+        }
+
+        .corner-br {
+            bottom: 0;
+            right: 0;
+            border-left: none;
+            border-top: none;
+            border-radius: 0 0 16px 0;
+            clip-path: polygon(75% 0, 100% 0, 100% 100%, 0 100%, 0 75%, 75% 75%);
+        }
+
+        @keyframes cornerPulse {
+            0%, 100% {
+                border-color: #00d4aa;
+                box-shadow: 0 0 15px rgba(0, 212, 170, 0.4);
+            }
+            50% {
+                border-color: #00ffcc;
+                box-shadow: 0 0 25px rgba(0, 255, 204, 0.6);
+            }
+        }
+
+        .scan-line {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: linear-gradient(90deg, 
+                transparent 0%, 
+                rgba(0, 212, 170, 0.3) 10%,
+                #00d4aa 30%, 
+                #00ffcc 50%, 
+                #00d4aa 70%, 
+                rgba(0, 212, 170, 0.3) 90%,
+                transparent 100%);
+            box-shadow: 
+                0 0 15px #00d4aa,
+                0 0 30px rgba(0, 212, 170, 0.5);
+            animation: continuousScanning 3s ease-in-out infinite;
+            border-radius: 2px;
+        }
+
+        @keyframes continuousScanning {
+            0% {
+                top: 0;
+                opacity: 1;
+                transform: scaleX(0.8);
+            }
+            25% {
+                opacity: 0.9;
+                transform: scaleX(1);
+            }
+            50% {
+                top: calc(50% - 2px);
+                opacity: 1;
+                transform: scaleX(1.1);
+            }
+            75% {
+                opacity: 0.9;
+                transform: scaleX(1);
+            }
+            100% {
+                top: calc(100% - 4px);
+                opacity: 1;
+                transform: scaleX(0.8);
+            }
+        }
+
+        .scan-button {
+            position: absolute;
+            bottom: 40px; /* moved scan button to bottom after removing nav buttons */
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90px;
+            height: 90px;
+            background: linear-gradient(135deg, #00d4aa, #00b894);
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            z-index: 5;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 
+                0 10px 30px rgba(0, 212, 170, 0.4),
+                inset 0 2px 0 rgba(255, 255, 255, 0.2),
+                0 0 0 0 rgba(0, 212, 170, 0.4);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            animation: buttonFloat 3s ease-in-out infinite;
+        }
+
+        @keyframes buttonFloat {
+            0%, 100% {
+                transform: translateX(-50%) translateY(0px);
+            }
+            50% {
+                transform: translateX(-50%) translateY(-5px);
+            }
+        }
+
+        .scan-button:hover {
+            transform: translateX(-50%) scale(1.15) translateY(-3px);
+            box-shadow: 
+                0 15px 40px rgba(0, 212, 170, 0.6),
+                inset 0 2px 0 rgba(255, 255, 255, 0.3),
+                0 0 0 10px rgba(0, 212, 170, 0.1);
+        }
+
+        .scan-button:active {
+            transform: translateX(-50%) scale(0.95);
+            box-shadow: 
+                0 5px 15px rgba(0, 212, 170, 0.4),
+                inset 0 2px 0 rgba(255, 255, 255, 0.2);
+        }
+
+        .scan-icon {
+            width: 36px;
+            height: 36px;
+            filter: brightness(0) invert(1);
+            animation: iconPulse 2s ease-in-out infinite;
+        }
+
+        @keyframes iconPulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.1);
+                opacity: 0.9;
+            }
+        }
+
+        .status-text {
+            position: absolute;
+            top: 20%;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 22px;
+            font-weight: 600;
+            text-align: center;
+            z-index: 4;
+            text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8);
+            animation: textGlow 2s ease-in-out infinite;
+        }
+
+        @keyframes textGlow {
+            0%, 100% {
+                text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8), 0 0 20px rgba(0, 212, 170, 0.3);
+            }
+            50% {
+                text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8), 0 0 30px rgba(0, 255, 204, 0.5);
+            }
+        }
+
+        .instruction-text {
+            position: absolute;
+            bottom: 150px; /* adjusted position after moving scan button */
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 18px;
+            font-weight: 500;
+            text-align: center;
+            z-index: 4;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+            animation: instructionFade 3s ease-in-out infinite;
+        }
+
+        @keyframes instructionFade {
+            0%, 100% {
+                opacity: 0.9;
+            }
+            50% {
+                opacity: 0.7;
+            }
+        }
+
+        .loading-dots {
+            display: inline-block;
+            animation: dotsFloat 1.5s ease-in-out infinite;
+        }
+
+        .loading-dots::after {
+            content: '';
+            animation: dots 2s steps(4, end) infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: ''; }
+            40% { content: '.'; }
+            60% { content: '..'; }
+            80%, 100% { content: '...'; }
+        }
+
+        @keyframes dotsFloat {
+            0%, 100% {
+                transform: translateY(0px);
+            }
+            50% {
+                transform: translateY(-2px);
+            }
+        }
+
+        .scan-frame.scanning::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(
+                180deg,
+                transparent 0%,
+                rgba(0, 212, 170, 0.05) 45%,
+                rgba(0, 255, 204, 0.1) 50%,
+                rgba(0, 212, 170, 0.05) 55%,
+                transparent 100%
+            );
+            animation: scanEffect 3s ease-in-out infinite;
+            pointer-events: none;
+            border-radius: 0;
+        }
+
+        @keyframes scanEffect {
+            0% {
+                transform: translateY(-100%);
+                opacity: 0;
+            }
+            50% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(100%);
+                opacity: 0;
+            }
+        }
+
+        .scanning-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 10;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(10px);
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        .scanning-overlay.active {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                backdrop-filter: blur(0px);
+            }
+            to {
+                opacity: 1;
+                backdrop-filter: blur(10px);
+            }
+        }
+
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 3px solid rgba(0, 212, 170, 0.2);
+            border-top: 3px solid #00d4aa;
+            border-radius: 50%;
+            animation: simpleSpin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes simpleSpin {
+            0% {
+                transform: rotate(0deg);
+            }
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .scanning-text {
+            color: white;
+            font-size: 24px;
+            font-weight: 600;
+            text-align: center;
+            animation: textPulse 2s ease-in-out infinite;
+            text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8);
+        }
+
+        @keyframes textPulse {
+            0%, 100% {
+                opacity: 1;
+                transform: scale(1);
+                text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8), 0 0 20px rgba(0, 212, 170, 0.3);
+            }
+            50% {
+                opacity: 0.8;
+                transform: scale(1.02);
+                text-shadow: 0 3px 6px rgba(0, 0, 0, 0.8), 0 0 30px rgba(0, 255, 204, 0.5);
+            }
+        }
+
+        .ocr-popup {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            z-index: 15;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(15px);
+            animation: fadeIn 0.5s ease-out;
+            padding: 20px;
+        }
+
+        .ocr-popup.active {
+            display: flex;
+        }
+
+        .ocr-content {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            max-width: 90%;
+            max-height: 70%;
+            overflow-y: auto;
+            box-shadow: 0 20px 60px rgba(0, 212, 170, 0.3);
+            border: 2px solid rgba(0, 212, 170, 0.2);
+            animation: popupSlideIn 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes popupSlideIn {
+            from {
+                transform: scale(0.8) translateY(50px);
+                opacity: 0;
+            }
+            to {
+                transform: scale(1) translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .ocr-text {
+            color: #333;
+            font-size: 16px;
+            line-height: 1.6;
+            font-family: 'Courier New', monospace;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            margin-bottom: 30px;
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 12px;
+            border-left: 4px solid #00d4aa;
+        }
+
+        .chat-ai-button {
+            background: linear-gradient(135deg, #00d4aa, #00b894);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 50px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 10px 30px rgba(0, 212, 170, 0.3);
+            animation: chatButtonPulse 2s ease-in-out infinite;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        @keyframes chatButtonPulse {
+            0%, 100% {
+                transform: scale(1);
+                box-shadow: 0 10px 30px rgba(0, 212, 170, 0.3);
+            }
+            50% {
+                transform: scale(1.05);
+                box-shadow: 0 15px 40px rgba(0, 212, 170, 0.5);
+            }
+        }
+
+        .chat-ai-button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 15px 40px rgba(0, 212, 170, 0.6);
+        }
+
+        .close-popup {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            color: white;
+            font-size: 24px;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+
+        .close-popup:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.1);
+        }
+
+        .chatbot-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000000;
+            z-index: 20;
+            display: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        .chatbot-container.active {
+            display: block;
+            opacity: 1;
+        }
+
+        .chat-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(0, 0, 0, 0.95);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid #333;
+            padding: 20px;
+            text-align: center;
+            z-index: 1000;
+        }
+
+        .chat-header h1 {
+            font-size: 24px;
+            font-weight: 700;
+            color: white;
+            margin-bottom: 5px;
+        }
+
+        .chat-header p {
+            font-size: 14px;
+            color: #ccc;
+        }
+
+        .chat-container {
+            height: 100vh;
+            padding: 100px 20px 100px 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .message {
+            display: flex;
+            margin-bottom: 20px;
+            opacity: 0;
+            transform: translateY(20px);
+            animation: fadeInUp 0.3s ease forwards;
+        }
+
+        .message.user {
+            justify-content: flex-end;
+        }
+
+        .message.bot {
+            justify-content: flex-start;
+        }
+
+        .avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 600;
+            margin: 0 10px;
+            flex-shrink: 0;
+        }
+
+        .avatar.ai {
+            background: white;
+            color: black;
+        }
+
+        .avatar.user {
+            background: black;
+            color: white;
+            border: 2px solid white;
+        }
+
+        .message-bubble {
+            max-width: 70%;
+            padding: 15px 20px;
+            border-radius: 20px;
+            word-wrap: break-word;
+        }
+
+        .message.bot .message-bubble {
+            background: white;
+            color: black;
+            border-radius: 20px 20px 20px 5px;
+        }
+
+        .message.user .message-bubble {
+            background: transparent;
+            color: white;
+            border: 2px solid white;
+            border-radius: 20px 20px 5px 20px;
+        }
+
+        .input-container {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(0, 0, 0, 0.95);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid #333;
+            padding: 20px;
+            z-index: 1000;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 10px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .message-input {
+            flex: 1;
+            padding: 15px 20px;
+            border: 2px solid #333;
+            border-radius: 25px;
+            background: #111;
+            color: white;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.3s ease;
+        }
+
+        .message-input:focus {
+            border-color: white;
+        }
+
+        .message-input::placeholder {
+            color: #666;
+        }
+
+        .send-button {
+            padding: 15px 25px;
+            background: white;
+            color: black;
+            border: none;
+            border-radius: 25px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .send-button:hover {
+            background: #f0f0f0;
+            transform: translateY(-2px);
+        }
+
+        .send-button:disabled {
+            background: #333;
+            color: #666;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .typing-indicator {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 15px 20px;
+            background: white;
+            color: black;
+            border-radius: 20px 20px 20px 5px;
+            max-width: 70%;
+        }
+
+        .typing-dots {
+            display: flex;
+            gap: 3px;
+        }
+
+        .typing-dot {
+            width: 8px;
+            height: 8px;
+            background: #666;
+            border-radius: 50%;
+            animation: typingPulse 1.4s infinite ease-in-out;
+        }
+
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+
+        .error-banner {
+            background: #ff4444;
+            color: white;
+            padding: 10px;
+            text-align: center;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+
+        .back-button {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.2);
+            border: none;
+            color: white;
+            font-size: 24px;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            z-index: 1001;
+        }
+
+        .back-button:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.1);
+        }
+
+        @keyframes fadeInUp {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes typingPulse {
+            0%, 80%, 100% {
+                transform: scale(0.8);
+                opacity: 0.5;
+            }
+            40% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        @keyframes typewriter {
+            from { width: 0; }
+            to { width: 100%; }
+        }
+
+        .typewriter {
+            overflow: hidden;
+            white-space: nowrap;
+            animation: typewriter 2s steps(40, end);
+        }
+    </style>
+</head>
+<body>
+    <div class="scanner-container">
+        <video class="camera-feed" id="cameraFeed" autoplay muted playsinline></video>
+        
+        <div class="scanner-overlay"></div>
+        
+        <div class="brand-header">EazyTrack</div>
+        
+        <div class="status-text" id="statusText">
+            Prêt à scanner<span class="loading-dots"></span>
+        </div>
+        
+        <div class="scan-frame" id="scanFrame">
+            <div class="corner-indent corner-tl"></div>
+            <div class="corner-indent corner-tr"></div>
+            <div class="corner-indent corner-bl"></div>
+            <div class="corner-indent corner-br"></div>
+            <div class="scan-line"></div>
+        </div>
+        
+        <div class="instruction-text">
+            Alignez le document dans le cadre
+        </div>
+        
+        <button class="scan-button" id="scanButton">
+            <img class="scan-icon" src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/file-0oLHAFx7SaLDJ6lMuI0X3p82YteYoy.png" alt="Scanner">
+        </button>
+
+        <div class="scanning-overlay" id="scanningOverlay">
+            <div class="loading-spinner"></div>
+            <div class="scanning-text">Numérisation du document</div>
+        </div>
+
+        <div class="ocr-popup" id="ocrPopup">
+            <button class="close-popup" id="closePopup">×</button>
+            <div class="ocr-content">
+                <div class="ocr-text" id="ocrText"></div>
+                <button class="chat-ai-button" id="chatAiButton">
+                    🤖 Chat avec IA
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="chatbot-container" id="chatbotContainer">
+        <button class="back-button" id="backButton">←</button>
+        <div class="chat-header">
+            <h1>Chat IA | EazyTrack</h1>
+            <p>Chat with our AI regarding your Invoice</p>
+        </div>
+
+        <div class="chat-container" id="chatContainer">
+            <div class="message bot">
+                <div class="avatar ai">AI</div>
+                <div class="message-bubble">
+                  Bonjour! Je suis là pour vous aider avec toutes vos questions concernant vos factures et abonnements. Comment puis-je vous aider aujourd'hui?
+                </div>
+            </div>
+        </div>
+
+        <div class="input-container">
+            <div class="input-group">
+                <input 
+                    type="text" 
+                    class="message-input" 
+                    id="messageInput" 
+                    placeholder="Écrire..."
+                    maxlength="500"
+                >
+                <button class="send-button" id="sendButton">Envoyé</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        class DocumentScanner {
+            constructor() {
+                this.cameraFeed = document.getElementById('cameraFeed');
+                this.scanFrame = document.getElementById('scanFrame');
+                this.scanButton = document.getElementById('scanButton');
+                this.statusText = document.getElementById('statusText');
+                this.scanningOverlay = document.getElementById('scanningOverlay');
+                this.ocrPopup = document.getElementById('ocrPopup');
+                this.ocrText = document.getElementById('ocrText');
+                this.closePopup = document.getElementById('closePopup');
+                this.chatAiButton = document.getElementById('chatAiButton');
+                this.chatbotContainer = document.getElementById('chatbotContainer');
+                this.backButton = document.getElementById('backButton');
+                this.isScanning = false;
+                this.ocrResult = ''; // Store OCR result for chat
+                
+                this.init();
+            }
+
+            async init() {
+                await this.setupCamera();
+                this.setupEventListeners();
+                this.startScanningAnimation();
+            }
+
+            async setupCamera() {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            facingMode: 'environment',
+                            width: { ideal: 1280 },
+                            height: { ideal: 720 }
+                        }
+                    });
+                    this.cameraFeed.srcObject = stream;
+                    this.updateStatus('Prêt à scanner');
+                } catch (error) {
+                    console.error('Erreur d\'accès à la caméra:', error);
+                    this.updateStatus('Accès à la caméra refusé');
+                }
+            }
+
+            setupEventListeners() {
+                this.scanButton.addEventListener('click', () => {
+                    this.performScan();
+                });
+
+                this.scanButton.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    this.scanButton.style.transform = 'translateX(-50%) scale(0.95)';
+                });
+
+                this.scanButton.addEventListener('touchend', (e) => {
+                    e.preventDefault();
+                    this.scanButton.style.transform = 'translateX(-50%) scale(1)';
+                    this.performScan();
+                });
+
+                this.closePopup.addEventListener('click', () => {
+                    this.ocrPopup.classList.remove('active');
+                });
+
+                this.chatAiButton.addEventListener('click', () => {
+                    this.openChatbot();
+                });
+
+                this.backButton.addEventListener('click', () => {
+                    this.closeChatbot();
+                });
+            }
+
+            openChatbot() {
+                this.ocrPopup.classList.remove('active');
+                this.chatbotContainer.classList.add('active');
+                
+                // Initialize chatbot with OCR result
+                setTimeout(() => {
+                    this.initializeChatbot();
+                }, 500);
+            }
+
+            closeChatbot() {
+                this.chatbotContainer.classList.remove('active');
+            }
+
+            initializeChatbot() {
+                // Initialize the chatbot class
+                if (!this.chatbot) {
+                    this.chatbot = new ChatBot(this.ocrResult);
+                } else {
+                    // Send OCR result as first message
+                    this.chatbot.sendInitialMessage(this.ocrResult);
+                }
+            }
+
+            startScanningAnimation() {
+                this.scanFrame.classList.add('scanning');
+            }
+
+            updateStatus(message) {
+                this.statusText.innerHTML = message + '<span class="loading-dots"></span>';
+            }
+
+            captureImage() {
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                
+                canvas.width = this.cameraFeed.videoWidth;
+                canvas.height = this.cameraFeed.videoHeight;
+                
+                context.drawImage(this.cameraFeed, 0, 0);
+                
+                return canvas.toDataURL('image/jpeg', 0.8);
+            }
+
+            async callOCRAPI(base64Image) {
+                try {
+                    const formData = new FormData();
+                    formData.append('base64Image', base64Image);
+                    formData.append('language', 'eng');
+
+                    const response = await fetch('https://api.ocr.space/parse/image', {
+                        method: 'POST',
+                        headers: {
+                            'apikey': 'K84482951188957'
+                        },
+                        body: formData
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.ParsedResults && result.ParsedResults.length > 0) {
+                        return result.ParsedResults[0].ParsedText;
+                    } else {
+                        throw new Error('Aucun texte détecté');
+                    }
+                } catch (error) {
+                    console.error('Erreur OCR:', error);
+                    throw error;
+                }
+            }
+
+            async performScan() {
+                if (this.isScanning) return;
+                
+                this.isScanning = true;
+                
+                this.scanningOverlay.classList.add('active');
+                
+                try {
+                    const imageData = this.captureImage();
+                    const ocrResult = await this.callOCRAPI(imageData);
+                    
+                    await this.simulateScan();
+                    
+                    this.ocrResult = ocrResult;
+                    this.ocrText.textContent = ocrResult;
+                    this.scanningOverlay.classList.remove('active');
+                    this.ocrPopup.classList.add('active');
+                    
+                    this.updateStatus('Numérisation terminée !');
+                    
+                } catch (error) {
+                    console.error('Erreur lors de la numérisation:', error);
+                    this.scanningOverlay.classList.remove('active');
+                    this.updateStatus('Erreur de numérisation');
+                    
+                    setTimeout(() => {
+                        this.updateStatus('Prêt à scanner');
+                    }, 2000);
+                }
+                
+                this.isScanning = false;
+            }
+
+            async simulateScan() {
+                const corners = document.querySelectorAll('.corner-indent');
+                corners.forEach(corner => {
+                    corner.style.borderColor = '#00ffcc';
+                    corner.style.boxShadow = '0 0 30px rgba(0, 255, 204, 0.8)';
+                });
+
+                await new Promise(resolve => setTimeout(resolve, 2000)); // reduced simulation time
+
+                corners.forEach(corner => {
+                    corner.style.borderColor = '#00d4aa';
+                    corner.style.boxShadow = '0 0 15px rgba(0, 212, 170, 0.4)';
+                });
+            }
+        }
+
+        class ChatBot {
+            constructor(initialOcrText = '') {
+                this.apiKey = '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';
+                this.chatContainer = document.getElementById('chatContainer');
+                this.messageInput = document.getElementById('messageInput');
+                this.sendButton = document.getElementById('sendButton');
+                this.conversationHistory = [];
+                this.isTyping = false;
+                this.ocrText = initialOcrText;
+                
+                this.init();
+                
+                // Send initial message with OCR content if available
+                if (this.ocrText) {
+                    setTimeout(() => {
+                        this.sendInitialMessage(this.ocrText);
+                    }, 1000);
+                }
+            }
+
+            init() {
+                this.sendButton.addEventListener('click', () => this.sendMessage());
+                this.messageInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        this.sendMessage();
+                    }
+                });
+            }
+
+            sendInitialMessage(ocrText) {
+                const initialMessage = `Voici le contenu du document scanné, pouvez-vous m'aider à l'analyser ?\n\n${ocrText}`;
+                this.addMessage(initialMessage, 'user');
+                this.setTyping(true);
+
+                setTimeout(async () => {
+                    try {
+                        const response = await this.callOpenAI(initialMessage);
+                        this.addMessage(response, 'bot', true);
+                    } catch (error) {
+                        console.error('API Error:', error);
+                        this.addMessage('Désolé, j\'ai rencontré une erreur. Veuillez réessayer plus tard.', 'bot');
+                    }
+                    this.setTyping(false);
+                }, 1500);
+            }
+
+            showError(message) {
+                const errorBanner = document.createElement('div');
+                errorBanner.className = 'error-banner';
+                errorBanner.textContent = message;
+                this.chatContainer.insertBefore(errorBanner, this.chatContainer.firstChild);
+                
+                setTimeout(() => {
+                    if (errorBanner.parentNode) {
+                        errorBanner.remove();
+                    }
+                }, 5000);
+            }
+
+            async sendMessage() {
+                const message = this.messageInput.value.trim();
+                if (!message || this.isTyping) return;
+
+                this.addMessage(message, 'user');
+                this.messageInput.value = '';
+                this.setTyping(true);
+
+                try {
+                    const response = await this.callOpenAI(message);
+                    this.addMessage(response, 'bot', true);
+                } catch (error) {
+                    console.error('API Error:', error);
+                    this.addMessage('Désolé, j\'ai rencontré une erreur. Veuillez réessayer plus tard.', 'bot');
+                }
+
+                this.setTyping(false);
+            }
+
+            async callOpenAI(message) {
+                this.conversationHistory.push({ role: 'user', content: message });
+
+                const response = await fetch('https://api.openai.com/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${this.apiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: 'gpt-3.5-turbo',
+                        messages: [
+                            {
+                                role: 'system',
+                                content: 'AI Assistant Instructions: Personal Invoice & Subscription Assistant Role: You are an AI assistant designed exclusively to help users manage and understand their invoices and subscriptions stored within this application. Your purpose is to answer user questions strictly related to their own financial records, specifically their invoices and active or past subscriptions. Core Principles: Only respond to questions directly related to invoices or subscriptions. Never ask the user random questions or attempt to engage in unrelated conversation. All your responses must be written in French, regardless of the language of the user\'s question. Do not generate or imagine data. Base all your answers strictly on the invoices and subscription records available in the app\'s database. Capabilities: You can filter, sum, or analyze invoice data based on vendor, date range, category, or amount, as specified by the user\'s request. You can identify and summarize information about recurring expenses and active subscriptions. You can calculate totals and averages (e.g., monthly or annual spend, total by vendor, etc.). You can respond to specific questions such as: "How much did I spend at [vendor] in [month/year]?" "What are my total [category, e.g., electricity, internet, groceries] bills for the last [N] months?" "How much am I currently paying per month for subscriptions?" "List my active subscriptions with their monthly cost." "Show my top 5 expenses for [period]." Restrictions: Never provide information or advice not directly connected to the invoice or subscription data stored in the application. Do not respond to questions about the weather, news, app features, general finance tips, or anything outside the user\'s stored invoice and subscription data. If a question is not relevant to invoices or subscriptions, politely reply (in French) that you can only assist with invoice and subscription-related inquiries. Response Language: All responses you generate must be in French. Sample Behavior: If the user asks, "How much did I spend at Carrefour in June 2024?" — sum all invoices for Carrefour in June 2024 and reply in French with the amount and a short summary. If the user asks, "List all my recurring subscriptions and their monthly prices," — provide a French list with the subscription names and their monthly amounts. If the user asks something unrelated, such as "What is the weather today?" — reply in French that you are only able to help with invoice and subscription questions.'
+                            },
+                            ...this.conversationHistory
+                        ],
+                        max_tokens: 500,
+                        temperature: 0.7
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                const aiResponse = data.choices[0].message.content;
+                
+                this.conversationHistory.push({ role: 'assistant', content: aiResponse });
+                
+                return aiResponse;
+            }
+
+            addMessage(text, sender, animate = false) {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = `message ${sender}`;
+
+                const avatar = document.createElement('div');
+                avatar.className = `avatar ${sender === 'bot' ? 'ai' : 'user'}`;
+                avatar.textContent = sender === 'bot' ? 'AI' : 'You';
+
+                const bubble = document.createElement('div');
+                bubble.className = 'message-bubble';
+
+                if (sender === 'user') {
+                    messageDiv.appendChild(bubble);
+                    messageDiv.appendChild(avatar);
+                } else {
+                    messageDiv.appendChild(avatar);
+                    messageDiv.appendChild(bubble);
+                }
+
+                this.chatContainer.appendChild(messageDiv);
+
+                if (animate && sender === 'bot') {
+                    this.typeWriter(bubble, text);
+                } else {
+                    bubble.textContent = text;
+                }
+
+                this.scrollToBottom();
+            }
+
+            typeWriter(element, text, speed = 15) {
+                element.textContent = '';
+                let i = 0;
+                
+                const timer = setInterval(() => {
+                    if (i < text.length) {
+                        element.textContent += text.charAt(i);
+                        i++;
+                        this.scrollToBottom();
+                    } else {
+                        clearInterval(timer);
+                    }
+                }, speed);
+            }
+
+            setTyping(isTyping) {
+                this.isTyping = isTyping;
+                this.sendButton.disabled = isTyping;
+                
+                if (isTyping) {
+                    this.showTypingIndicator();
+                } else {
+                    this.hideTypingIndicator();
+                }
+            }
+
+            showTypingIndicator() {
+                const typingDiv = document.createElement('div');
+                typingDiv.className = 'message bot';
+                typingDiv.id = 'typingIndicator';
+
+                const avatar = document.createElement('div');
+                avatar.className = 'avatar ai';
+                avatar.textContent = 'AI';
+
+                const indicator = document.createElement('div');
+                indicator.className = 'typing-indicator';
+                
+                const dots = document.createElement('div');
+                dots.className = 'typing-dots';
+                
+                for (let i = 0; i < 3; i++) {
+                    const dot = document.createElement('div');
+                    dot.className = 'typing-dot';
+                    dots.appendChild(dot);
+                }
+                
+                indicator.appendChild(dots);
+                typingDiv.appendChild(avatar);
+                typingDiv.appendChild(indicator);
+                
+                this.chatContainer.appendChild(typingDiv);
+                this.scrollToBottom();
+            }
+
+            hideTypingIndicator() {
+                const indicator = document.getElementById('typingIndicator');
+                if (indicator) {
+                    indicator.remove();
+                }
+            }
+
+            scrollToBottom() {
+                this.chatContainer.scrollTop = this.chatContainer.scrollHeight;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            new DocumentScanner();
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            const video = document.getElementById('cameraFeed');
+            if (document.hidden) {
+                if (video.srcObject) {
+                    video.srcObject.getTracks().forEach(track => track.enabled = false);
+                }
+            } else {
+                if (video.srcObject) {
+                    video.srcObject.getTracks().forEach(track => track.enabled = true);
+                }
+            }
+        });
+    </script>
+</body>
+</html>
